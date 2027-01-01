@@ -10,7 +10,7 @@ button.on{background:#2962ff}.bar{display:flex;gap:6px;flex-wrap:wrap;margin:8px
 dialog{background:#131722;color:#e2e8f0;border:1px solid #242938;border-radius:12px;width:min(90vw,480px)}canvas{width:100%;height:170px}
 </style></head><body>
 <h1>Coin Trend Pulse</h1>
-<small>빗썸 시세, 진행 중 캔들 포함, 이평선·MACD·RSI·볼린저·거래량·1시간 추세를 합산한 신호입니다. 투자 판단과 책임은 본인에게 있습니다.</small>
+<small>빗썸 시세, 진행 중 캔들 포함, 이평선·MACD·RSI·볼린저·거래량·1·4시간 추세를 합산한 신호입니다. 투자 판단과 책임은 본인에게 있습니다.</small>
 <div class="bar">
 <select id="tf"><option value="1m">1분봉</option><option value="5m" selected>5분봉</option><option value="10m">10분봉</option></select>
 <button id="refresh">새로고침</button><button id="notif">알림 꺼짐</button>
@@ -37,7 +37,7 @@ function calculateRSI(p,n=14){
 }
 // rows: 선택 분봉(진행 중 캔들 포함), hour: 1시간봉
 function analyzeSignal(rows,hour){
-  const c=rows.map(d=>+d[2]),v=rows.map(d=>+d[5]),h=hour.map(d=>+d[2]),price=c.at(-1);
+  const c=rows.map(d=>+d[2]),v=rows.map(d=>+d[5]),price=c.at(-1);
   let score=0;const why=[];
   const add=(n,t)=>{score+=n;why.push(`${t} ${n>0?'+':''}${n}`)};
   const diff=p=>calculateMA(p,5)-calculateMA(p,20),now=diff(c),before=diff(c.slice(0,-1));
@@ -47,19 +47,34 @@ function analyzeSignal(rows,hour){
   const fast=ema(c,12),slow=ema(c,26),macd=fast.map((x,i)=>x-slow[i]),hist=macd.at(-1)-ema(macd,9).at(-1);
   if(hist)add(Math.sign(hist),'MACD');
   const rsi=calculateRSI(c);
-  if(rsi<=30)add(2,'RSI 과매도');else if(rsi>=70)add(-2,'RSI 과매수');else if(rsi>=55)add(1,'RSI 강세');else if(rsi<=45)add(-1,'RSI 약세');
+  const zone=rsi>=70?'과매수':rsi<=30?'과매도':'';
+  if(rsi>=70)add(-1,'RSI 과매수');else if(rsi<=30)add(1,'RSI 과매도');else if(rsi>=55)add(1,'RSI 강세');else if(rsi<=45)add(-1,'RSI 약세');
   const mid=calculateMA(c,20),sd=Math.sqrt(calculateMA(c.slice(-20).map(x=>(x-mid)**2),20));
   if(price<mid-2*sd)add(1,'볼린저 하단');if(price>mid+2*sd)add(-1,'볼린저 상단');
   const dir=Math.sign(price-c.at(-2));
   if(dir&&Math.max(v.at(-1),v.at(-2))>1.5*calculateMA(v.slice(0,-2),20))add(dir,'거래량 급증');
-  const trend=Math.sign(diff(h));
-  if(trend)add(trend,'1시간 추세');
-  const [signal,label]=score>=4?['STRONG_BUY','강력 매수']:score>=2?['BUY','매수 추천']:score<=-4?['STRONG_SELL','강력 매도']:score<=-2?['SELL','매도 추천']:['HOLD','관망'];
-  return {signal,label,score,rsi,reason:`점수 ${score} (${why.join(', ')})`};
+  // 4시간봉은 1시간봉을 묶어서 계산
+  const four=new Map();hour.forEach(d=>four.set(Math.floor(d[0]/14400000),+d[2]));
+  const t1=Math.sign(diff(hour.map(d=>+d[2]))),t4=Math.sign(diff([...four.values()]));
+  if(t1)add(t1,'1시간 추세');if(t4)add(t4,'4시간 추세');
+  const align=t1===t4&&t1?(t1>0?'상승 일치':'하락 일치'):'불일치';
+  const move=(price/c.at(-4)-1)*100,surge=move>=3?'급등':move<=-3?'급락':'';
+  let level=score>=5?2:score>=2?1:score<=-5?-2:score<=-2?-1:0;
+  // 강한 신호는 1·4시간 추세가 같은 방향이고, 추격 구간이 아닐 때만
+  if(level===2&&(t1<1||t4<1||surge==='급등'))level=1;
+  if(level===-2&&(t1>-1||t4>-1||surge==='급락'))level=-1;
+  const signal=['STRONG_SELL','SELL','HOLD','BUY','STRONG_BUY'][level+2];
+  const label=['강한 매도','약한 매도','관망','약한 매수','강한 매수'][level+2];
+  return {signal,label,score,rsi,zone,align,surge,move,reason:`점수 ${score} (${why.join(', ')})`};
 }
 // 같은 방향 알림 반복 방지: 점수가 ±2 안으로 돌아와야 해제
 const nextState=(old,c)=>c.signal.startsWith('STRONG')?c.signal:Math.abs(c.score)<2?'':old;
 //END
+let store={last:{},surge:{},log:[]};
+function restore(tf){try{store=JSON.parse(localStorage.getItem('coin_'+tf))||{last:{},surge:{},log:[]}}catch(e){}drawLog()}
+function save(tf){try{localStorage.setItem('coin_'+tf,JSON.stringify(store))}catch(e){}}
+function drawLog(){$('log').innerHTML=store.log.map(t=>`<div>${t}</div>`).join('')}
+function addLog(t){store.log.unshift(t);store.log.length=Math.min(store.log.length,50);drawLog()}
 async function getJson(u){const r=await fetch(u);if(!r.ok)throw Error(r.status);const j=await r.json();if(j.status!=='0000')throw Error(j.status);return j.data}
 async function load(){
   if(busy)return;busy=true;
@@ -77,16 +92,23 @@ async function load(){
     const missing=Object.keys(COINS).filter((_,i)=>done[i].status==='rejected');
     if(!next.length)throw Error('전 종목 조회 실패');
     if(tf!==$('tf').value)return;
+    restore(tf);
     next.forEach(c=>{
-      const first=!(c.s in prev),old=prev[c.s]||'',state=nextState(old,c);
+      const old=prev[c.s]||'',state=nextState(old,c),h=store.last[c.s];
       prev[c.s]=state;
-      if(!first&&state&&state!==old){
-        const msg=`${COINS[c.s]} ${c.label} ${won(c.price)}원`;
-        $('log').insertAdjacentHTML('afterbegin',`<div>${new Date().toLocaleTimeString('ko-KR')} ${msg}</div>`);
-        if($('log').children.length>20)$('log').lastChild.remove();
-        if(notify)try{new Notification(msg)}catch(e){}
+      const time=new Date().toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+      if(!h||h.signal!==c.signal){
+        if(h)addLog(`${time} ${COINS[c.s]} ${h.label} → ${c.label} ${won(c.price)}원`);
+        store.last[c.s]={signal:c.signal,label:c.label,time:c.signal==='HOLD'?h?.time:time,name:c.signal==='HOLD'?h?.name:c.label};
       }
+      if(c.surge&&store.surge[c.s]!==c.surge){
+        addLog(`${time} ⚠ ${COINS[c.s]} ${c.surge} ${c.move.toFixed(1)}%`);
+        if(notify)try{new Notification(`${COINS[c.s]} ${c.surge} 경고`)}catch(e){}
+      }
+      store.surge[c.s]=c.surge;
+      if(state&&state!==old&&notify)try{new Notification(`${COINS[c.s]} ${c.label} ${won(c.price)}원`)}catch(e){}
     });
+    save(tf);
     data=next;$('status').textContent='최근 갱신 '+new Date().toLocaleTimeString('ko-KR')+(missing.length?' / 조회 실패: '+missing.join(', '):'');render();
   }catch(e){$('status').textContent='빗썸 연동 실패. 표시된 값은 이전 시세입니다. ('+e.message+')'}
   finally{busy=false;if(tf!==$('tf').value)load()}
@@ -96,12 +118,12 @@ function render(){
   const n=k=>data.filter(c=>c.signal.includes(k)).length;
   const avg=data.reduce((a,c)=>a+c.rsi,0)/data.length;
   $('summary').textContent=`매수 ${n('BUY')} / 매도 ${n('SELL')} / 관망 ${n('HOLD')} / 평균 RSI ${avg.toFixed(1)}`;
-  $('list').innerHTML=data.filter(c=>c.signal.includes(filter)).map(c=>`<div class="row" data-s="${c.s}"><div><b>${COINS[c.s]}</b> <small>${c.s}</small><br><small>${c.reason}</small></div><div class="num ${c.rate>=0?'up':'down'}">${won(c.price)}<br><small>${c.rate.toFixed(2)}%</small></div><b class="${cls(c.signal)}">${c.label}</b></div>`).join('')||'<p>해당 종목이 없습니다.</p>';
+  $('list').innerHTML=data.filter(c=>c.signal.includes(filter)).map(c=>`<div class="row" data-s="${c.s}"><div><b>${COINS[c.s]}</b> <small>${c.s}</small><br><small>1·4시간 ${c.align}${c.zone?' · RSI '+c.zone:''}${c.surge?' · ⚠ '+c.surge:''}</small><br><small>마지막 신호 ${store.last[c.s]?.time?store.last[c.s].name+' '+store.last[c.s].time:'없음'}</small></div><div class="num ${c.rate>=0?'up':'down'}">${won(c.price)}<br><small>${c.rate.toFixed(2)}%</small></div><b class="${cls(c.signal)}">${c.label}</b></div>`).join('')||'<p>해당 종목이 없습니다.</p>';
   if($('dlg').open)detail();
 }
 function detail(){
   const c=data.find(x=>x.s===selected);if(!c)return;const v=c.closes.slice(-30),x=$('chart').getContext('2d');
-  $('dTitle').textContent=`${COINS[c.s]} ${c.label}`;$('dInfo').textContent=`${won(c.price)}원, ${c.reason}`;
+  $('dTitle').textContent=`${COINS[c.s]} ${c.label}`;$('dInfo').textContent=`${won(c.price)}원, RSI ${c.rsi.toFixed(1)}, ${c.reason}`;
   const min=Math.min(...v),range=Math.max(...v)-min||1;
   x.clearRect(0,0,480,170);
   [[1,'#94a3b8'],[5,'#fbbf24'],[20,'#60a5fa']].forEach(([n,color])=>{
@@ -114,7 +136,7 @@ $('list').onclick=e=>{const r=e.target.closest('.row');if(r){selected=r.dataset.
 $('filters').onclick=e=>{if(e.target.dataset.f===undefined)return;filter=e.target.dataset.f;[...$('filters').children].forEach(b=>b.className=b===e.target?'on':'');render()};
 $('tf').onchange=()=>{prev={};load()};
 $('refresh').onclick=load;
-$('clear').onclick=()=>$('log').innerHTML='';
+$('clear').onclick=()=>{store.log=[];save($('tf').value);drawLog()};
 $('notif').onclick=async()=>{
   if(!('Notification' in window))return $('status').textContent='이 브라우저는 알림 미지원입니다. 아이폰은 텔레그램 알림을 사용하세요.';
   notify=!notify&&await Notification.requestPermission()==='granted';
