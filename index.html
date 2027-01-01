@@ -14,13 +14,13 @@ dialog{background:#131722;color:#e2e8f0;border:1px solid #242938;border-radius:1
 <div class="bar">
 <select id="tf"><option value="1m">1분봉</option><option value="5m" selected>5분봉</option><option value="10m">10분봉</option></select>
 <button id="refresh">새로고침</button><button id="notif">알림 꺼짐</button>
-<label><input type="checkbox" id="auto" checked> 5초 갱신</label></div>
+<label><input type="checkbox" id="auto" checked> 15초 갱신</label></div>
 <div class="bar" id="filters"><button class="on" data-f="">전체</button><button data-f="BUY">매수</button><button data-f="SELL">매도</button><button data-f="HOLD">관망</button></div>
 <div id="summary"></div><small id="status">불러오는 중</small><div id="list"></div>
 <div class="bar"><b>시그널 로그</b><button id="clear">지우기</button></div><div id="log"></div>
 <dialog id="dlg"><h3 id="dTitle"></h3><p id="dInfo"></p><canvas id="chart" width="480" height="170"></canvas><small>회색 가격, 노랑 MA5, 파랑 MA20</small><form method="dialog"><button>닫기</button></form></dialog>
 <script>
-const COINS={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',TRX:'트론'};
+const COINS={BTC:'비트코인',ETH:'이더리움',XRP:'리플',SOL:'솔라나',TRX:'트론',HYPE:'하이퍼리퀴드',ZEC:'지캐시',DOGE:'도지코인',LINK:'체인링크',ADA:'에이다',XLM:'스텔라루멘',BCH:'비트코인캐시',LTC:'라이트코인',AVAX:'아발란체',SUI:'수이'};
 const $=id=>document.getElementById(id);
 let data=[],filter='',prev={},notify=false,busy=false,selected=null;
 const won=n=>n.toLocaleString('ko-KR',{maximumFractionDigits:n<100?4:n<1000?1:0});
@@ -67,12 +67,15 @@ async function load(){
   try{
     const ticker=await getJson('https://api.bithumb.com/public/ticker/ALL_KRW');
     const candles=(s,t)=>getJson(`https://api.bithumb.com/public/candlestick/${s}_KRW/${t}`).then(r=>r.slice(-200));
-    const next=await Promise.all(Object.keys(COINS).map(async s=>{
+    const done=await Promise.allSettled(Object.keys(COINS).map(async s=>{
       const [rows,hour]=await Promise.all([candles(s,tf),candles(s,'1h')]);
       const price=+ticker[s].closing_price;
       rows.at(-1)[2]=price;
       return {s,closes:rows.map(d=>+d[2]),price,rate:+ticker[s].fluctate_rate_24H,...analyzeSignal(rows,hour)};
     }));
+    const next=done.filter(r=>r.status==='fulfilled').map(r=>r.value);
+    const missing=Object.keys(COINS).filter((_,i)=>done[i].status==='rejected');
+    if(!next.length)throw Error('전 종목 조회 실패');
     if(tf!==$('tf').value)return;
     next.forEach(c=>{
       const first=!(c.s in prev),old=prev[c.s]||'',state=nextState(old,c);
@@ -84,7 +87,7 @@ async function load(){
         if(notify)try{new Notification(msg)}catch(e){}
       }
     });
-    data=next;$('status').textContent='최근 갱신 '+new Date().toLocaleTimeString('ko-KR');render();
+    data=next;$('status').textContent='최근 갱신 '+new Date().toLocaleTimeString('ko-KR')+(missing.length?' / 조회 실패: '+missing.join(', '):'');render();
   }catch(e){$('status').textContent='빗썸 연동 실패. 표시된 값은 이전 시세입니다. ('+e.message+')'}
   finally{busy=false;if(tf!==$('tf').value)load()}
 }
@@ -97,7 +100,7 @@ function render(){
   if($('dlg').open)detail();
 }
 function detail(){
-  const c=data.find(x=>x.s===selected),v=c.closes.slice(-30),x=$('chart').getContext('2d');
+  const c=data.find(x=>x.s===selected);if(!c)return;const v=c.closes.slice(-30),x=$('chart').getContext('2d');
   $('dTitle').textContent=`${COINS[c.s]} ${c.label}`;$('dInfo').textContent=`${won(c.price)}원, ${c.reason}`;
   const min=Math.min(...v),range=Math.max(...v)-min||1;
   x.clearRect(0,0,480,170);
@@ -117,7 +120,7 @@ $('notif').onclick=async()=>{
   notify=!notify&&await Notification.requestPermission()==='granted';
   $('notif').textContent=notify?'알림 켜짐':'알림 꺼짐';
 };
-setInterval(()=>$('auto').checked&&load(),5000);
+setInterval(()=>$('auto').checked&&load(),15000);
 document.addEventListener('visibilitychange',()=>!document.hidden&&load());
 load();
 </script></body></html>
