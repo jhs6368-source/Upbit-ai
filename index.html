@@ -90,7 +90,7 @@
                     <div>
                         <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
                             Upbit Trend Pulse
-                            <span class="hidden sm:inline-block rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-400 border border-blue-500/20">시총 TOP 10</span>
+                            <span class="hidden sm:inline-block rounded-full bg-blue-500/15 px-2 py-0.5 text-[10px] font-semibold text-blue-400 border border-blue-500/20">시총 TOP 5</span>
                         </h1>
                         <p class="text-[11px] text-slate-400 hidden sm:block">실시간 추세(MA/RSI) 기반 매수·매도 시그널 분석기</p>
                     </div>
@@ -103,12 +103,12 @@
                         <span id="statusText">업비트 연동 중</span>
                     </div>
 
-                    <button id="notifToggleBtn" class="flex items-center gap-1.5 rounded-xl bg-upbit-card border border-upbit-border px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer" title="강력 매수/매도 브라우저 알림 받기">
+                    <button id="notifToggleBtn" class="flex items-center gap-1.5 rounded-xl bg-upbit-card border border-upbit-border px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer shrink-0" title="강력 매수/매도 브라우저 알림 받기">
                         <i data-lucide="bell-off" class="h-3.5 w-3.5" id="notifIcon"></i>
-                        <span class="hidden sm:inline" id="notifText">알림 꺼짐</span>
+                        <span id="notifText">알림 꺼짐</span>
                     </button>
                     
-                    <button id="refreshBtn" class="flex items-center gap-1.5 rounded-xl bg-upbit-card border border-upbit-border px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer">
+                    <button id="refreshBtn" class="flex items-center gap-1.5 rounded-xl bg-upbit-card border border-upbit-border px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors cursor-pointer shrink-0">
                         <i data-lucide="refresh-cw" class="h-3.5 w-3.5" id="refreshIcon"></i>
                         <span class="hidden sm:inline">새로고침</span>
                     </button>
@@ -179,7 +179,7 @@
         <section class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
                 <button data-filter="ALL" class="filter-btn active rounded-xl px-3.5 py-2 text-xs font-semibold transition-all bg-blue-600 text-white whitespace-nowrap cursor-pointer">
-                    전체 보기 (10)
+                    전체 보기 (5)
                 </button>
                 <button data-filter="BUY" class="filter-btn rounded-xl px-3.5 py-2 text-xs font-semibold transition-all bg-upbit-card border border-upbit-border text-slate-300 hover:bg-slate-800 whitespace-nowrap cursor-pointer">
                     🔴 매수 시그널
@@ -313,20 +313,13 @@
 
     <script>
         // Lucide 아이콘 초기화
-        lucide.createIcons();
-
-        // 업비트 기준 시가총액 상위 10개 주요 코인 목록
+        // 시가총액 상위 5개 핵심 종목 (실시간 빗썸 공개 API 연동 - CORS 제한 없음)
         const TOP_COINS = [
-            { market: 'KRW-BTC', name: '비트코인', symbol: 'BTC', fallbackPrice: 138500000 },
-            { market: 'KRW-ETH', name: '이더리움', symbol: 'ETH', fallbackPrice: 4820000 },
-            { market: 'KRW-XRP', name: '리플', symbol: 'XRP', fallbackPrice: 3150 },
-            { market: 'KRW-SOL', name: '솔라나', symbol: 'SOL', fallbackPrice: 285000 },
-            { market: 'KRW-DOGE', name: '도지코인', symbol: 'DOGE', fallbackPrice: 520 },
-            { market: 'KRW-ADA', name: '에이다', symbol: 'ADA', fallbackPrice: 1280 },
-            { market: 'KRW-AVAX', name: '아발란체', symbol: 'AVAX', fallbackPrice: 58400 },
-            { market: 'KRW-TRX', name: '트론', symbol: 'TRX', fallbackPrice: 345 },
-            { market: 'KRW-SHIB', name: '시바이누', symbol: 'SHIB', fallbackPrice: 0.0365 },
-            { market: 'KRW-LINK', name: '체인링크', symbol: 'LINK', fallbackPrice: 34200 }
+            { market: 'BTC', name: '비트코인', symbol: 'BTC' },
+            { market: 'ETH', name: '이더리움', symbol: 'ETH' },
+            { market: 'XRP', name: '리플', symbol: 'XRP' },
+            { market: 'SOL', name: '솔라나', symbol: 'SOL' },
+            { market: 'DOGE', name: '도지코인', symbol: 'DOGE' }
         ];
 
         // 앱 상태 관리
@@ -336,7 +329,6 @@
         let currentFilter = 'ALL';
         let currentTimeframe = '5'; // 기본값: 5분봉
         let notificationsEnabled = false;
-        let isSimulationMode = false;
         let updateInterval = null;
         let selectedMarket = null;
 
@@ -418,73 +410,51 @@
             return { signal, label, reason, ma5, ma20, rsi };
         }
 
-        // 시뮬레이션 캔들 생성 (API CORS 차단 시 자동 대체용)
-        function generateMockCandles(basePrice, prevCandles = null) {
-            if (prevCandles && prevCandles.length > 0) {
-                const last = prevCandles[prevCandles.length - 1];
-                const changePct = (Math.random() - 0.495) * 0.009;
-                const next = Math.max(last * (1 + changePct), basePrice * 0.7);
-                return [...prevCandles.slice(1), next];
-            }
-            const candles = [];
-            let current = basePrice * (0.98 + Math.random() * 0.04);
-            for (let i = 0; i < 30; i++) {
-                const drift = (Math.random() - 0.49) * 0.012;
-                current = current * (1 + drift);
-                candles.push(current);
-            }
-            return candles;
-        }
-
-        // 업비트 공개 API에서 데이터 호출
+        // 실시간 빗썸 공개 API 데이터 호출 (CORS 제한 없음, 시뮬레이션 모드 제거)
         async function fetchUpbitData() {
             const refreshIcon = document.getElementById('refreshIcon');
             refreshIcon.classList.add('animate-spin');
 
-            try {
-                const marketsParam = TOP_COINS.map(c => c.market).join(',');
-                const tickerRes = await fetch(`https://api.upbit.com/v1/ticker?markets=${marketsParam}`);
-                if (!tickerRes.ok) throw new Error('Upbit Ticker API 응답 오류');
-                const tickers = await tickerRes.json();
+            const tfMap = { '1': '1m', '5': '5m', '15': '15m' };
+            const interval = tfMap[currentTimeframe] || '5m';
 
-                // 선택된 분봉 캔들 데이터 병렬 호출 (최근 30개)
+            try {
+                // 현재가(Ticker) 전체 조회
+                const tickerRes = await fetch('https://api.bithumb.com/public/ticker/ALL_KRW');
+                if (!tickerRes.ok) throw new Error('Ticker API error');
+                const tickerJson = await tickerRes.json();
+                const tickerData = tickerJson.data;
+
+                // 3개 종목 캔들 데이터 병렬 조회
                 const candlePromises = TOP_COINS.map(async (coin) => {
-                    const res = await fetch(`https://api.upbit.com/v1/candles/minutes/${currentTimeframe}?market=${coin.market}&count=30`);
-                    if (!res.ok) throw new Error('Candle API 오류');
-                    const data = await res.json();
-                    // 업비트는 최신순으로 주므로 과거->최신 순으로 역정렬
-                    return { market: coin.market, closes: data.reverse().map(d => d.trade_price) };
+                    const res = await fetch(`https://api.bithumb.com/public/candlestick/${coin.symbol}_KRW/${interval}`);
+                    if (!res.ok) throw new Error(`${coin.symbol} candle error`);
+                    const json = await res.json();
+                    // 빗썸 캔들 배열: [시간, 시가, 종가, 고가, 저가, 거래량]
+                    const closes = json.data.slice(-30).map(d => parseFloat(d[2]));
+                    return { market: coin.market, closes };
                 });
 
                 const candleResults = await Promise.all(candlePromises);
                 const candleMap = {};
                 candleResults.forEach(item => { candleMap[item.market] = item.closes; });
 
-                isSimulationMode = false;
                 updateConnectionBadge(true);
 
-                tickers.forEach(ticker => {
-                    const meta = TOP_COINS.find(c => c.market === ticker.market);
-                    const closes = candleMap[ticker.market] || [ticker.trade_price];
-                    const analysis = analyzeSignal(closes);
-
-                    processCoinUpdate(meta, ticker.trade_price, ticker.signed_change_rate * 100, closes, analysis);
-                });
-
-            } catch (err) {
-                // CORS 정책 등으로 직접 호출이 차단된 경우 부드럽게 시뮬레이션 모드로 전환
-                isSimulationMode = true;
-                updateConnectionBadge(false);
-
                 TOP_COINS.forEach(meta => {
-                    const existing = coinDataMap[meta.market];
-                    const closes = generateMockCandles(meta.fallbackPrice, existing ? existing.closes : null);
-                    const price = closes[closes.length - 1];
-                    const changeRate = ((price - meta.fallbackPrice) / meta.fallbackPrice) * 100;
+                    const info = tickerData[meta.symbol];
+                    if (!info) return;
+                    const price = parseFloat(info.closing_price);
+                    const changeRate = parseFloat(info.fluctate_rate_24H);
+                    const closes = candleMap[meta.market] || [price];
                     const analysis = analyzeSignal(closes);
 
                     processCoinUpdate(meta, price, changeRate, closes, analysis);
                 });
+
+            } catch (err) {
+                console.error('실시간 시세 연동 실패:', err);
+                updateConnectionBadge(false);
             } finally {
                 refreshIcon.classList.remove('animate-spin');
                 const now = new Date();
@@ -524,15 +494,29 @@
         // 연결 상태 뱃지 업데이트
         function updateConnectionBadge(isLive) {
             const badge = document.getElementById('connectionBadge');
-            const dot = document.getElementById('statusDot');
-        // 브라우저 알림 발송
+        // 브라우저 알림 발송 (진동 + 백그라운드 호환 강화)
         function sendBrowserNotification(meta, label, price) {
+            // 진동 패턴 실행 (안드로이드 등 지원 기기)
+            if ('vibrate' in navigator) {
+                try { navigator.vibrate([250, 120, 250]); } catch (e) {}
+            }
+
             if (!('Notification' in window) || Notification.permission !== 'granted') return;
+            const title = `[${currentTimeframe}분봉] ${meta.name} ${label}`;
+            const options = {
+                body: `현재가: ${formatKRW(price)} 원 (${meta.market})`,
+                tag: meta.market,
+                renotify: true,
+                requireInteraction: true,
+                vibrate: [250, 120, 250]
+            };
+
             try {
-                new Notification(`[업비트 ${currentTimeframe}분봉] ${meta.name} ${label}`, {
-                    body: `현재가: ${formatKRW(price)} 원 (${meta.market})`,
-                    tag: meta.market
-                });
+                if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.ready.then(reg => reg.showNotification(title, options));
+                } else {
+                    new Notification(title, options);
+                }
             } catch (e) {
                 console.warn('알림 발송 실패:', e);
             }
@@ -781,6 +765,13 @@
                 btn.className = 'flex items-center gap-1.5 rounded-xl bg-blue-600/20 border border-blue-500/40 px-3 py-1.5 text-xs font-medium text-blue-300 hover:bg-blue-600/30 transition-colors cursor-pointer';
                 icon.setAttribute('data-lucide', 'bell-ring');
                 text.textContent = '알림 켜짐';
+
+                // 알림 연동 테스트 발송
+                if ('Notification' in window && Notification.permission === 'granted') {
+                    new Notification('Upbit Trend Pulse 알림 연동 완료', {
+                        body: `현재 ${currentTimeframe}분봉 기준으로 강력 매수/매도 시그널을 실시간 모니터링합니다.`
+                    });
+                }
             } else {
                 notificationsEnabled = false;
                 btn.className = 'flex items-center gap-1.5 rounded-xl bg-upbit-card border border-upbit-border px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors cursor-pointer';
@@ -798,38 +789,38 @@
                 btn.className = 'filter-btn active rounded-xl px-3.5 py-2 text-xs font-semibold transition-all bg-blue-600 text-white whitespace-nowrap cursor-pointer';
                 currentFilter = btn.dataset.filter;
                 renderUI();
-            });
-        });
-
-        document.getElementById('refreshBtn').addEventListener('click', fetchUpbitData);
-
-        document.getElementById('closeModalBtn').addEventListener('click', () => {
-            document.getElementById('detailModal').classList.add('hidden');
-            document.getElementById('detailModal').classList.remove('flex');
-            selectedMarket = null;
-        });
-
-        document.getElementById('detailModal').addEventListener('click', (e) => {
-            if (e.target.id === 'detailModal') {
-                e.target.classList.add('hidden');
-                e.target.classList.remove('flex');
-                selectedMarket = null;
-            }
-        });
-
-        document.getElementById('clearLogBtn').addEventListener('click', () => {
-            document.getElementById('signalLog').innerHTML = '<div class="text-slate-500 py-2">새로운 매수/매도 시그널이 포착되면 이곳에 표시됩니다.</div>';
-        });
-
-        // 자동 갱신 제어
+        // 자동 갱신 제어 (백그라운드 탭 전환 시에도 멈추지 않도록 Web Worker 타이머 사용)
+        let bgWorker = null;
         function setupInterval() {
             if (updateInterval) clearInterval(updateInterval);
-            updateInterval = setInterval(() => {
-                if (document.getElementById('autoUpdateToggle').checked) {
-                    fetchUpbitData();
-                }
-            }, 5000);
+            if (bgWorker) { bgWorker.terminate(); bgWorker = null; }
+
+            if (window.Worker) {
+                const workerCode = `
+                    setInterval(() => postMessage('tick'), 5000);
+                `;
+                const blob = new Blob([workerCode], { type: 'application/javascript' });
+                bgWorker = new Worker(URL.createObjectURL(blob));
+                bgWorker.onmessage = () => {
+                    if (document.getElementById('autoUpdateToggle').checked) {
+                        fetchUpbitData();
+                    }
+                };
+            } else {
+                updateInterval = setInterval(() => {
+                    if (document.getElementById('autoUpdateToggle').checked) {
+                        fetchUpbitData();
+                    }
+                }, 5000);
+            }
         }
+
+        // 앱을 다시 화면에 띄울 때 즉시 최신 시세 동기화
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && document.getElementById('autoUpdateToggle').checked) {
+                fetchUpbitData();
+            }
+        });
 
         // 초기 실행
         window.onload = () => {
